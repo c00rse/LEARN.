@@ -40,7 +40,7 @@ export async function getSetsFromDB(): Promise<Deck[]> {
       id: docSnap.id,
       title: data.title ?? '',
       description: data.description ?? '',
-      category: data.category ?? 'Ogólne',
+      category: data.category ?? 'Other',
       cards: Array.isArray(data.cards) ? data.cards : [],
     };
   });

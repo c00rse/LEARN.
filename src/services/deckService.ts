@@ -157,8 +157,8 @@ export function validateFlashcardInput(
   if (!trimmedTerm || !trimmedDef) {
     return {
       valid: false,
-      title: 'Niepełna fiszka',
-      message: 'Wypełnij oba pola: "Term" oraz "Definition".',
+      title: 'Incomplete Flashcard',
+      message: 'Please fill in both "Term" and "Definition".',
     };
   }
 
@@ -168,16 +168,16 @@ export function validateFlashcardInput(
   ) {
     return {
       valid: false,
-      title: 'Za długi tekst',
-      message: `Pola "Term" i "Definition" mogą mieć maksymalnie ${DECK_LIMITS.MAX_CARD_TEXT_LENGTH} znaków.`,
+      title: 'Text Too Long',
+      message: `"Term" and "Definition" can be at most ${DECK_LIMITS.MAX_CARD_TEXT_LENGTH} characters long.`,
     };
   }
 
   if (existingCards.length >= DECK_LIMITS.MAX_CARDS_PER_DECK) {
     return {
       valid: false,
-      title: 'Limit fiszek',
-      message: `Zestaw może zawierać maksymalnie ${DECK_LIMITS.MAX_CARDS_PER_DECK} fiszek.`,
+      title: 'Flashcard Limit',
+      message: `A set can contain at most ${DECK_LIMITS.MAX_CARDS_PER_DECK} flashcards.`,
     };
   }
 
@@ -189,8 +189,8 @@ export function validateFlashcardInput(
   if (isDuplicate) {
     return {
       valid: false,
-      title: 'Duplikat fiszki',
-      message: `Termin "${trimmedTerm}" już istnieje w tym zestawie. Wpisz inne słowo lub edytuj istniejącą kartę.`,
+      title: 'Duplicate Flashcard',
+      message: `The term "${trimmedTerm}" already exists in this set. Enter a different word or edit the existing card.`,
     };
   }
 
@@ -211,8 +211,8 @@ export function validateDeckInput(input: {
   if (!trimmedTitle) {
     return {
       valid: false,
-      title: 'Brak nazwy zestawu',
-      message: 'Podaj nazwę zestawu (minimum 2 znaki) w sekcji "Set Details".',
+      title: 'Missing Set Title',
+      message: 'Please enter a set title (at least 2 characters) in "Set Details".',
     };
   }
 
@@ -222,40 +222,40 @@ export function validateDeckInput(input: {
   ) {
     return {
       valid: false,
-      title: 'Nieprawidłowa długość nazwy',
-      message: `Nazwa zestawu musi mieć od ${DECK_LIMITS.MIN_TITLE_LENGTH} do ${DECK_LIMITS.MAX_TITLE_LENGTH} znaków.`,
+      title: 'Invalid Title Length',
+      message: `Set title must be between ${DECK_LIMITS.MIN_TITLE_LENGTH} and ${DECK_LIMITS.MAX_TITLE_LENGTH} characters.`,
     };
   }
 
   if (!trimmedCategory) {
     return {
       valid: false,
-      title: 'Brak kategorii',
-      message: 'Wybierz kategorię zestawu z listy w sekcji "Set Details".',
+      title: 'Missing Category',
+      message: 'Please select a category from the list in "Set Details".',
     };
   }
 
   if (trimmedDescription.length > DECK_LIMITS.MAX_DESCRIPTION_LENGTH) {
     return {
       valid: false,
-      title: 'Za długi opis',
-      message: `Opis zestawu może mieć maksymalnie ${DECK_LIMITS.MAX_DESCRIPTION_LENGTH} znaków.`,
+      title: 'Description Too Long',
+      message: `Set description can be at most ${DECK_LIMITS.MAX_DESCRIPTION_LENGTH} characters long.`,
     };
   }
 
   if (input.cards.length === 0) {
     return {
       valid: false,
-      title: 'Pusty zestaw',
-      message: 'Dodaj przynajmniej jedną fiszkę przed zapisaniem zestawu.',
+      title: 'Empty Set',
+      message: 'Please add at least one flashcard before saving the set.',
     };
   }
 
   if (input.cards.length > DECK_LIMITS.MAX_CARDS_PER_DECK) {
     return {
       valid: false,
-      title: 'Zbyt wiele fiszek',
-      message: `Zestaw może zawierać maksymalnie ${DECK_LIMITS.MAX_CARDS_PER_DECK} fiszek.`,
+      title: 'Too Many Flashcards',
+      message: `A set can contain at most ${DECK_LIMITS.MAX_CARDS_PER_DECK} flashcards.`,
     };
   }
 
@@ -268,8 +268,8 @@ export function validateDeckInput(input: {
     if (!cardTerm || !cardDef) {
       return {
         valid: false,
-        title: 'Niepełne fiszki',
-        message: `Fiszka #${i + 1} ma puste pole "Term" lub "Definition". Uzupełnij ją lub usuń.`,
+        title: 'Incomplete Flashcards',
+        message: `Card #${i + 1} has an empty "Term" or "Definition" field. Complete or remove it.`,
       };
     }
 
@@ -279,8 +279,8 @@ export function validateDeckInput(input: {
     ) {
       return {
         valid: false,
-        title: 'Za długa fiszka',
-        message: `Fiszka #${i + 1} przekracza limit ${DECK_LIMITS.MAX_CARD_TEXT_LENGTH} znaków.`,
+        title: 'Flashcard Too Long',
+        message: `Card #${i + 1} exceeds the ${DECK_LIMITS.MAX_CARD_TEXT_LENGTH}-character limit.`,
       };
     }
 
@@ -288,8 +288,8 @@ export function validateDeckInput(input: {
     if (seenTerms.has(key)) {
       return {
         valid: false,
-        title: 'Powtarzające się terminy',
-        message: `Termin "${cardTerm}" występuje w zestawie więcej niż raz. Usuń lub zmień duplikat.`,
+        title: 'Duplicate Terms',
+        message: `The term "${cardTerm}" appears more than once in this set. Remove or edit the duplicate.`,
       };
     }
     seenTerms.add(key);

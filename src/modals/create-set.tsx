@@ -1,34 +1,34 @@
-import React, { useState } from 'react';
-import { Alert } from 'react-native';
 import {
-  List,
-  Section,
-  VStack,
+  Button,
   HStack,
-  ZStack,
+  Image,
+  List,
+  Picker,
+  ProgressView,
+  Section,
+  Spacer,
   Text,
   TextField,
-  Button,
-  Image,
-  Picker,
   Toggle,
-  Spacer,
-  ProgressView,
   useNativeState,
+  VStack,
+  ZStack,
 } from '@expo/ui/swift-ui';
 import {
-  listStyle,
+  background,
+  buttonStyle,
   font,
   foregroundStyle,
   frame,
   glassEffect,
-  buttonStyle,
+  listStyle,
   padding,
-  background,
   pickerStyle,
   preferredColorScheme,
   tag,
 } from '@expo/ui/swift-ui/modifiers';
+import { useState } from 'react';
+import { Alert } from 'react-native';
 
 import { useAppTheme } from '@/context/app-theme';
 import {
@@ -40,9 +40,9 @@ import {
 } from '@/services/deckService';
 import { clampFlashcardIndex } from '@/services/studyService';
 import { CATEGORIES } from '@/utils/categories';
-import { Flashcard, saveDeckLocally, updateLocalDeck, Deck } from '@/utils/storage';
-import { createSetInDB } from '@/utils/getDataDB';
 import { importDeckFromJSON } from '@/utils/fileTransfer';
+import { createSetInDB } from '@/utils/getDataDB';
+import { Deck, Flashcard, saveDeckLocally, updateLocalDeck } from '@/utils/storage';
 
 // Mostek dla SwiftUI TextField: inicjalizuje natywny stan przy montowaniu,
 // więc programowa zmiana wartości z zewnątrz wymaga zmiany klucza (key) rodzica.
@@ -96,9 +96,9 @@ export default function CreateSetModal({
   const [cards, setCards] = useState<Flashcard[]>(() =>
     initialDeck
       ? initialDeck.cards.map((card, index) => ({
-          ...card,
-          id: card.id ?? `card_${index}_${Date.now()}`,
-        }))
+        ...card,
+        id: card.id ?? `card_${index}_${Date.now()}`,
+      }))
       : []
   );
   const [saving, setSaving] = useState(false);
@@ -123,13 +123,13 @@ export default function CreateSetModal({
       setCards((prev) => [...prev, ...importedData.cards]);
 
       Alert.alert(
-        'Zaimportowano!',
-        `Wczytano ${importedData.cards.length} fiszek z pliku JSON.`
+        'Imported!',
+        `Loaded ${importedData.cards.length} ${importedData.cards.length === 1 ? 'flashcard' : 'flashcards'} from JSON file.`
       );
     } catch (error: any) {
       Alert.alert(
-        'Błąd importu',
-        error.message || 'Nie udało się odczytać pliku JSON.'
+        'Import Error',
+        error.message || 'Failed to read the JSON file.'
       );
     }
   };
@@ -138,8 +138,8 @@ export default function CreateSetModal({
     const validation = validateFlashcardInput(term, definition, cards);
     if (!validation.valid) {
       Alert.alert(
-        validation.title ?? 'Uwaga',
-        validation.message ?? 'Sprawdź poprawność fiszki.'
+        validation.title ?? 'Notice',
+        validation.message ?? 'Please check the flashcard details.'
       );
       return;
     }
@@ -179,8 +179,8 @@ export default function CreateSetModal({
 
     if (hasPartialDraft) {
       Alert.alert(
-        'Niepełna nowa fiszka',
-        'Uzupełnij oba pola nowej fiszki ("Term" i "Definition") albo wyczyść niepełne pole przed zapisem.'
+        'Incomplete Flashcard',
+        'Please fill in both fields ("Term" and "Definition") or clear the incomplete field before saving.'
       );
       return;
     }
@@ -203,8 +203,8 @@ export default function CreateSetModal({
 
     if (!validation.valid) {
       Alert.alert(
-        validation.title ?? 'Błąd walidacji',
-        validation.message ?? 'Popraw błędne pola przed zapisaniem zestawu.'
+        validation.title ?? 'Validation Error',
+        validation.message ?? 'Please fix the invalid fields before saving the set.'
       );
       return;
     }
@@ -272,18 +272,18 @@ export default function CreateSetModal({
       };
 
       Alert.alert(
-        'Sukces',
+        'Success',
         isEditMode
           ? shareOnline
-            ? 'Zapisano zmiany i opublikowano zestaw w bazie online!'
-            : 'Zapisano zmiany w zestawie!'
+            ? 'Changes saved and set published online!'
+            : 'Changes saved!'
           : shareOnline
-            ? 'Zestaw zapisano w telefonie i opublikowano w bazie online!'
-            : 'Zestaw zapisano w pamięci telefonu!',
+            ? 'Set saved on device and published online!'
+            : 'Set saved on device!',
         [{ text: 'OK', onPress: handleDone }]
       );
     } catch (error: any) {
-      Alert.alert('Błąd zapisu', error.message || 'Nie udało się zapisać zestawu.');
+      Alert.alert('Save Error', error.message || 'Failed to save the set.');
     } finally {
       setSaving(false);
     }
@@ -313,7 +313,7 @@ export default function CreateSetModal({
             <VStack spacing={12} alignment="center">
               <ProgressView />
               <Text modifiers={[foregroundStyle('secondary')]}>
-                Zapisywanie zestawu...
+                Saving set...
               </Text>
             </VStack>
             <Spacer />
@@ -395,14 +395,14 @@ export default function CreateSetModal({
                 />
                 <VStack alignment="leading" spacing={6}>
                   <Toggle
-                    label="Dodaj również do bazy danych online"
+                    label="Publish to online database"
                     isOn={shareOnline}
                     onIsOnChange={setShareOnline}
                   />
                   <Text modifiers={[font({ size: 12 }), foregroundStyle('secondary')]}>
                     {shareOnline
-                      ? 'Ten zestaw zostanie zapisany w telefonie oraz udostępniony innym w zakładce Explore.'
-                      : 'Ten zestaw zostanie zapisany wyłącznie lokalnie w pamięci Twojego telefonu.'}
+                      ? 'Set will be saved on your device and shared with others in the Explore tab.'
+                      : 'Set will be saved on your device only.'}
                   </Text>
                 </VStack>
               </Section>

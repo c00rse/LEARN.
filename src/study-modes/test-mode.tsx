@@ -6,13 +6,10 @@ import {
     HStack,
     ZStack,
     Text,
-    TextField,
     Button,
     Image,
     Spacer,
     Gauge,
-    useNativeState,
-    type TextFieldRef,
 } from '@expo/ui/swift-ui';
 import {
     listStyle,
@@ -25,18 +22,13 @@ import {
     tint,
     cornerRadius,
     multilineTextAlignment,
-    disabled,
-    onSubmit,
     preferredColorScheme,
 } from '@expo/ui/swift-ui/modifiers';
 
 import { useAppTheme } from '@/context/app-theme';
 
-import {
-    evaluateWrittenAnswer,
-    getCardKey,
-    shuffleCards,
-} from '@/services/studyService';
+import { getCardKey, shuffleCards } from '@/services/studyService';
+import { WriteTask, type WriteTaskAttempt, type WriteTaskResult } from '@/tasks';
 import { Deck, Flashcard, updateLocalDeck } from '@/utils/storage';
 import { StudyModeComponentProps } from './flashcards-mode';
 
@@ -46,37 +38,6 @@ interface TestResultItem {
     isCorrect: boolean;
     wasOverridden: boolean;
     lostMastered: boolean;
-}
-
-function SyncedTextField({
-    placeholder,
-    onTextChange,
-    autoFocus = false,
-    isDisabled = false,
-    onSubmitAction,
-    inputRef,
-}: {
-    placeholder: string;
-    onTextChange: (val: string) => void;
-    autoFocus?: boolean;
-    isDisabled?: boolean;
-    onSubmitAction?: () => void;
-    inputRef?: React.RefObject<TextFieldRef | null>;
-}) {
-    const nativeText = useNativeState('');
-    return (
-        <TextField
-            ref={inputRef}
-            text={nativeText}
-            placeholder={placeholder}
-            autoFocus={autoFocus}
-            onTextChange={onTextChange}
-            modifiers={[
-                disabled(isDisabled),
-                ...(onSubmitAction ? [onSubmit(onSubmitAction)] : []),
-            ]}
-        />
-    );
 }
 
 // Test pisemny obejmujący wszystkie karty z zestawu w losowej kolejności (definition -> term).
@@ -94,21 +55,15 @@ export default function TestMode({
 
     const allCardsRef = useRef<Flashcard[]>(deck.cards);
     const persistQueueRef = useRef<Promise<void>>(Promise.resolve());
-    const textFieldRef = useRef<TextFieldRef | null>(null);
 
     const [testCards, setTestCards] = useState<Flashcard[]>(() =>
         shuffleCards(deck.cards)
     );
+    const [testSessionId, setTestSessionId] = useState(0);
     const [currentIndex, setCurrentIndex] = useState(0);
     const [isFinished, setIsFinished] = useState(deck.cards.length === 0);
 
-    const [typedAnswer, setTypedAnswer] = useState('');
-    const [submittedAnswer, setSubmittedAnswer] = useState('');
-    const [inputKey, setInputKey] = useState(0);
-    const [answerState, setAnswerState] = useState<'correct' | 'incorrect' | null>(
-        null
-    );
-    const [isCloseMatch, setIsCloseMatch] = useState(false);
+    const [hasAnsweredCurrent, setHasAnsweredCurrent] = useState(false);
     const [hadMasteredBeforeAnswer, setHadMasteredBeforeAnswer] = useState(false);
     const [results, setResults] = useState<TestResultItem[]>([]);
 
@@ -134,12 +89,8 @@ export default function TestMode({
 
     const advanceToNextCard = (resultItem: TestResultItem) => {
         setResults((prev) => [...prev, resultItem]);
-        setTypedAnswer('');
-        setSubmittedAnswer('');
-        setAnswerState(null);
-        setIsCloseMatch(false);
+        setHasAnsweredCurrent(false);
         setHadMasteredBeforeAnswer(false);
-        setInputKey((prev) => prev + 1);
 
         if (currentIndex + 1 < total) {
             setCurrentIndex((prev) => prev + 1);
@@ -148,20 +99,12 @@ export default function TestMode({
         }
     };
 
-    // Sprawdza odpowiedź odległością Levenshteina; przy błędzie natychmiast odbiera karcie status `mastered`.
-    const handleCheckAnswer = () => {
-        if (answerState !== null || !currentCard || !typedAnswer.trim()) return;
+    // Przy błędnej odpowiedzi lub pominięciu natychmiast odbiera karcie status `mastered`.
+    const handleTaskAttempt = (attempt: WriteTaskAttempt) => {
+        if (!currentCard) return;
+        setHasAnsweredCurrent(true);
 
-        textFieldRef.current?.blur().catch(() => {});
-
-        const trimmed = typedAnswer.trim();
-        const evaluation = evaluateWrittenAnswer(trimmed, currentCard.term);
-
-        setSubmittedAnswer(trimmed);
-
-        if (evaluation.isExact) {
-            setAnswerState('correct');
-            setIsCloseMatch(false);
+        if (attempt.isCorrect) {
             setHadMasteredBeforeAnswer(false);
             return;
         }
@@ -172,75 +115,38 @@ export default function TestMode({
         const wasMastered = Boolean(latestCard?.mastered);
 
         setHadMasteredBeforeAnswer(wasMastered);
-        setIsCloseMatch(evaluation.isCloseMatch);
-        setAnswerState('incorrect');
 
         if (wasMastered) {
             updateCardMastered(currentCard, false);
         }
     };
 
-    const handleDontKnow = () => {
-        if (answerState !== null || !currentCard) return;
+    const handleTaskComplete = (result: WriteTaskResult) => {
+        if (!currentCard) return;
 
-        textFieldRef.current?.blur().catch(() => {});
-
-        const latestCard = allCardsRef.current.find(
-            (c) => getCardKey(c) === getCardKey(currentCard)
-        );
-        const wasMastered = Boolean(latestCard?.mastered);
-
-        setSubmittedAnswer('');
-        setHadMasteredBeforeAnswer(wasMastered);
-        setIsCloseMatch(false);
-        setAnswerState('incorrect');
-
-        if (wasMastered) {
-            updateCardMastered(currentCard, false);
-        }
-    };
-
-    // Dostępne przy różnicy dokładnie 1 znaku: przywraca ewentualny status `mastered`, zalicza słowo i przechodzi dalej.
-    const handleMarkAsRight = () => {
-        if (answerState !== 'incorrect' || !isCloseMatch || !currentCard) return;
-
-        if (hadMasteredBeforeAnswer) {
+        // Kliknięcie "I'm right" przywraca ewentualny status `mastered` sprzed odpowiedzi.
+        if (result.wasOverridden && hadMasteredBeforeAnswer) {
             updateCardMastered(currentCard, true);
         }
 
         advanceToNextCard({
             card: currentCard,
-            userAnswer: submittedAnswer,
-            isCorrect: true,
-            wasOverridden: true,
-            lostMastered: false,
-        });
-    };
-
-    const handleNext = () => {
-        if (answerState === null || !currentCard) return;
-
-        advanceToNextCard({
-            card: currentCard,
-            userAnswer: submittedAnswer,
-            isCorrect: answerState === 'correct',
-            wasOverridden: false,
-            lostMastered: answerState === 'incorrect' && hadMasteredBeforeAnswer,
+            userAnswer: result.userAnswer,
+            isCorrect: result.isCorrect,
+            wasOverridden: result.wasOverridden,
+            lostMastered: !result.isCorrect && hadMasteredBeforeAnswer,
         });
     };
 
     const handleRetake = () => {
         const nextCards = shuffleCards(allCardsRef.current);
         setTestCards(nextCards);
+        setTestSessionId((prev) => prev + 1);
         setCurrentIndex(0);
         setIsFinished(nextCards.length === 0);
-        setTypedAnswer('');
-        setSubmittedAnswer('');
-        setAnswerState(null);
-        setIsCloseMatch(false);
+        setHasAnsweredCurrent(false);
         setHadMasteredBeforeAnswer(false);
         setResults([]);
-        setInputKey((prev) => prev + 1);
     };
 
     const score = results.filter((r) => r.isCorrect).length;
@@ -249,7 +155,7 @@ export default function TestMode({
     const progressRatio =
         total === 0 || isFinished
             ? 1
-            : (currentIndex + (answerState !== null ? 1 : 0)) / total;
+            : (currentIndex + (hasAnsweredCurrent ? 1 : 0)) / total;
     const isLastCard = currentIndex + 1 >= total;
 
     return (
@@ -264,7 +170,7 @@ export default function TestMode({
                             alignment="center"
                             modifiers={[
                                 background(modalBgColor),
-                                padding({ horizontal: 20, top: 20, bottom: 4 }),
+                                padding({ horizontal: 20, top: 10, bottom: 4 }),
                             ]}>
                             <HStack alignment="center">
                                 <Button modifiers={[buttonStyle('borderless')]} onPress={onBack}>
@@ -275,7 +181,7 @@ export default function TestMode({
                                                 foregroundStyle(accentColor),
                                                 font({ size: 17 }),
                                             ]}>
-                                            Modes
+                                            Back
                                         </Text>
                                     </HStack>
                                 </Button>
@@ -337,7 +243,7 @@ export default function TestMode({
                                     ]}
                                     onPress={onBack}>
                                     <Text modifiers={[font({ size: 16, weight: 'semibold' })]}>
-                                        Back to Set
+                                        Done
                                     </Text>
                                 </Button>
                             </VStack>
@@ -383,7 +289,7 @@ export default function TestMode({
                                             foregroundStyle('#FF9F0A'),
                                             multilineTextAlignment('center'),
                                         ]}>
-                                        {`${lostMasteredCount} card(s) lost mastered status and are back in Learn mode.`}
+                                        {`${lostMasteredCount} card(s) lost learned status and are back in Learn mode.`}
                                     </Text>
                                 ) : null}
                             </VStack>
@@ -463,7 +369,7 @@ export default function TestMode({
                                                                 foregroundStyle('#FF9F0A'),
                                                                 multilineTextAlignment('leading'),
                                                             ]}>
-                                                            Mastered status removed
+                                                            Learned status removed
                                                         </Text>
                                                         <Spacer />
                                                     </HStack>
@@ -494,321 +400,30 @@ export default function TestMode({
                                     ]}
                                     onPress={onBack}>
                                     <Text modifiers={[font({ size: 16, weight: 'semibold' })]}>
-                                        Back to Set
+                                        Done
                                     </Text>
                                 </Button>
                                 <Spacer />
                             </HStack>
                         </VStack>
-                    ) : (
-                        <ZStack>
-                            <VStack
-                                spacing={20}
-                                modifiers={[padding({ horizontal: 20, top: 8, bottom: 28 })]}>
-                                <VStack
-                                    spacing={12}
-                                    alignment="leading"
-                                    modifiers={[
-                                        padding({ horizontal: 24, vertical: 28 }),
-                                        background(cardBgColor),
-                                        cornerRadius(20),
-                                    ]}>
-                                    <HStack alignment="center">
-                                        <Text
-                                            modifiers={[
-                                                font({ size: 11, weight: 'bold' }),
-                                                foregroundStyle('#FF9F0A'),
-                                            ]}>
-                                            DEFINITION • TYPE THE TERM
-                                        </Text>
-                                        <Spacer />
-                                    </HStack>
-                                    <HStack>
-                                        <Text
-                                            modifiers={[
-                                                font({ size: 24, weight: 'bold' }),
-                                                foregroundStyle(textColor),
-                                                multilineTextAlignment('leading'),
-                                            ]}>
-                                            {currentCard?.definition ?? ''}
-                                        </Text>
-                                        <Spacer />
-                                    </HStack>
-                                </VStack>
-
-                                <VStack
-                                    spacing={12}
-                                    modifiers={[
-                                        padding({ horizontal: 18, vertical: 16 }),
-                                        background(cardBgColor),
-                                        cornerRadius(16),
-                                    ]}>
-                                    <SyncedTextField
-                                        key={`test_input_${inputKey}`}
-                                        inputRef={textFieldRef}
-                                        placeholder="Type the term..."
-                                        autoFocus={answerState === null}
-                                        isDisabled={answerState !== null}
-                                        onTextChange={setTypedAnswer}
-                                        onSubmitAction={handleCheckAnswer}
-                                    />
-                                </VStack>
-
-                                {answerState === 'correct' ? (
-                                    <HStack
-                                        spacing={10}
-                                        alignment="center"
-                                        modifiers={[
-                                            padding({ horizontal: 18, vertical: 16 }),
-                                            background('#30D15825'),
-                                            cornerRadius(16),
-                                        ]}>
-                                        <Image
-                                            systemName="checkmark.circle.fill"
-                                            color="#30D158"
-                                            size={22}
-                                        />
-                                        <VStack alignment="leading" spacing={2}>
-                                            <Text
-                                                modifiers={[
-                                                    font({ size: 16, weight: 'bold' }),
-                                                    foregroundStyle('#30D158'),
-                                                ]}>
-                                                Correct!
-                                            </Text>
-                                            <Text
-                                                modifiers={[
-                                                    font({ size: 14 }),
-                                                    foregroundStyle('secondary'),
-                                                ]}>
-                                                {currentCard?.term ?? ''}
-                                            </Text>
-                                        </VStack>
-                                        <Spacer />
-                                    </HStack>
-                                ) : answerState === 'incorrect' ? (
-                                    <VStack
-                                        alignment="leading"
-                                        spacing={10}
-                                        modifiers={[
-                                            padding({ horizontal: 18, vertical: 16 }),
-                                            background('#FF3B3025'),
-                                            cornerRadius(16),
-                                        ]}>
-                                        <HStack spacing={8} alignment="center">
-                                            <Image
-                                                systemName="xmark.circle.fill"
-                                                color="#FF3B30"
-                                                size={22}
-                                            />
-                                            <Text
-                                                modifiers={[
-                                                    font({ size: 16, weight: 'bold' }),
-                                                    foregroundStyle('#FF3B30'),
-                                                ]}>
-                                                {isCloseMatch
-                                                    ? 'Almost! Off by 1 character'
-                                                    : 'Incorrect'}
-                                            </Text>
-                                            <Spacer />
-                                        </HStack>
-
-                                        {submittedAnswer ? (
-                                            <VStack alignment="leading" spacing={2}>
-                                                <Text
-                                                    modifiers={[
-                                                        font({ size: 11, weight: 'semibold' }),
-                                                        foregroundStyle('secondary'),
-                                                    ]}>
-                                                    YOUR ANSWER:
-                                                </Text>
-                                                <Text
-                                                    modifiers={[
-                                                        font({ size: 17, weight: 'semibold' }),
-                                                        foregroundStyle('#FF3B30'),
-                                                    ]}>
-                                                    {submittedAnswer}
-                                                </Text>
-                                            </VStack>
-                                        ) : null}
-
-                                        <VStack alignment="leading" spacing={2}>
-                                            <Text
-                                                modifiers={[
-                                                    font({ size: 11, weight: 'semibold' }),
-                                                    foregroundStyle('secondary'),
-                                                ]}>
-                                                CORRECT TERM:
-                                            </Text>
-                                            <Text
-                                                modifiers={[
-                                                    font({ size: 20, weight: 'bold' }),
-                                                    foregroundStyle('#30D158'),
-                                                ]}>
-                                                {currentCard?.term ?? ''}
-                                            </Text>
-                                        </VStack>
-
-                                        {hadMasteredBeforeAnswer ? (
-                                            <HStack spacing={6} alignment="center">
-                                                <Image
-                                                    systemName="exclamationmark.triangle.fill"
-                                                    color="#FF9F0A"
-                                                    size={14}
-                                                />
-                                                <Text
-                                                    modifiers={[
-                                                        font({ size: 12, weight: 'medium' }),
-                                                        foregroundStyle('#FF9F0A'),
-                                                    ]}>
-                                                    Mastered status removed
-                                                </Text>
-                                                <Spacer />
-                                            </HStack>
-                                        ) : null}
-                                    </VStack>
-                                ) : null}
-
-                                <Spacer />
-                            </VStack>
-
-                            <VStack>
-                                <Spacer />
-                                <HStack
-                                    spacing={12}
-                                    alignment="center"
-                                    modifiers={[padding({ horizontal: 20, bottom: 28 })]}>
-                                    {answerState === null ? (
-                                        <>
-                                            <Button
-                                                modifiers={[
-                                                    buttonStyle('bordered'),
-                                                    tint('#8E8E93'),
-                                                ]}
-                                                onPress={handleDontKnow}>
-                                                <HStack
-                                                    alignment="center"
-                                                    modifiers={[padding({ horizontal: 10, vertical: 6 })]}>
-                                                    <Text
-                                                        modifiers={[
-                                                            font({ size: 16, weight: 'semibold' }),
-                                                        ]}>
-                                                        Don't know
-                                                    </Text>
-                                                </HStack>
-                                            </Button>
-
-                                            <Button
-                                                modifiers={[
-                                                    buttonStyle('borderedProminent'),
-                                                    tint('#FF9F0A'),
-                                                    disabled(!typedAnswer.trim()),
-                                                ]}
-                                                onPress={handleCheckAnswer}>
-                                                <HStack
-                                                    spacing={8}
-                                                    alignment="center"
-                                                    modifiers={[padding({ horizontal: 20, vertical: 6 })]}>
-                                                    <Text
-                                                        modifiers={[
-                                                            font({ size: 17, weight: 'semibold' }),
-                                                        ]}>
-                                                        Check Answer
-                                                    </Text>
-                                                </HStack>
-                                            </Button>
-                                        </>
-                                    ) : answerState === 'correct' ? (
-                                        <Button
-                                            modifiers={[
-                                                buttonStyle('borderedProminent'),
-                                                tint('#30D158'),
-                                            ]}
-                                            onPress={handleNext}>
-                                            <HStack
-                                                spacing={8}
-                                                alignment="center"
-                                                modifiers={[padding({ horizontal: 28, vertical: 6 })]}>
-                                                <Text
-                                                    modifiers={[
-                                                        font({ size: 17, weight: 'semibold' }),
-                                                    ]}>
-                                                    {isLastCard ? 'See Results' : 'Continue'}
-                                                </Text>
-                                                <Image
-                                                    systemName="arrow.right"
-                                                    color="#FFFFFF"
-                                                    size={16}
-                                                />
-                                            </HStack>
-                                        </Button>
-                                    ) : (
-                                        <>
-                                            {isCloseMatch ? (
-                                                <Button
-                                                    modifiers={[
-                                                        buttonStyle('borderedProminent'),
-                                                        tint('#30D158'),
-                                                    ]}
-                                                    onPress={handleMarkAsRight}>
-                                                    <HStack
-                                                        spacing={6}
-                                                        alignment="center"
-                                                        modifiers={[
-                                                            padding({ horizontal: 14, vertical: 6 }),
-                                                        ]}>
-                                                        <Image
-                                                            systemName="checkmark"
-                                                            color="#FFFFFF"
-                                                            size={15}
-                                                        />
-                                                        <Text
-                                                            modifiers={[
-                                                                font({
-                                                                    size: 16,
-                                                                    weight: 'semibold',
-                                                                }),
-                                                            ]}>
-                                                            I'm right
-                                                        </Text>
-                                                    </HStack>
-                                                </Button>
-                                            ) : null}
-
-                                            <Button
-                                                modifiers={[
-                                                    buttonStyle('borderedProminent'),
-                                                    tint('#FF9F0A'),
-                                                ]}
-                                                onPress={handleNext}>
-                                                <HStack
-                                                    spacing={8}
-                                                    alignment="center"
-                                                    modifiers={[
-                                                        padding({
-                                                            horizontal: isCloseMatch ? 16 : 28,
-                                                            vertical: 6,
-                                                        }),
-                                                    ]}>
-                                                    <Text
-                                                        modifiers={[
-                                                            font({ size: 16, weight: 'semibold' }),
-                                                        ]}>
-                                                        {isLastCard ? 'See Results' : 'Continue'}
-                                                    </Text>
-                                                    <Image
-                                                        systemName="arrow.right"
-                                                        color="#FFFFFF"
-                                                        size={16}
-                                                    />
-                                                </HStack>
-                                            </Button>
-                                        </>
-                                    )}
-                                </HStack>
-                            </VStack>
-                        </ZStack>
-                    )}
+                    ) : currentCard ? (
+                        <WriteTask
+                            key={`test_${testSessionId}_${currentIndex}_${getCardKey(currentCard)}`}
+                            card={currentCard}
+                            promptLabel="DEFINITION • TYPE THE TERM"
+                            promptLabelColor="#FF9F0A"
+                            accentTint="#FF9F0A"
+                            allowDontKnow
+                            allowCloseMatchOverride
+                            blurOnSubmit
+                            continueLabel={isLastCard ? 'See Results' : 'Continue'}
+                            incorrectWarning={
+                                hadMasteredBeforeAnswer ? 'Learned status removed' : null
+                            }
+                            onAttempt={handleTaskAttempt}
+                            onComplete={handleTaskComplete}
+                        />
+                    ) : null}
         </VStack>
     );
 }

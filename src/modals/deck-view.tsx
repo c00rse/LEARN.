@@ -31,9 +31,6 @@ import { useAppTheme } from '@/context/app-theme';
 
 import { getDeckMasteryStats } from '@/services/deckService';
 import { Deck } from '@/utils/storage';
-import FlashcardsMode from '../study-modes/flashcards-mode';
-import LearnMode from '../study-modes/learn-mode';
-import TestMode from '../study-modes/test-mode';
 import CreateSetModal from './create-set';
 
 export type StudyMode = 'flashcards' | 'learn' | 'test';
@@ -42,29 +39,28 @@ interface StudySetModalProps {
     deck: Deck | null;
     onClose: () => void;
     onDeckUpdated?: (updatedDeck: Deck) => void;
+    onSelectMode?: (mode: StudyMode, deck: Deck) => void;
 }
 
-// Modal szczegółów zestawu: prezentuje postęp opanowania (mastered) i zarządza przełączaniem trybów nauki.
+// Modal szczegółów zestawu: prezentuje postęp opanowania (learned), edycję oraz uruchamianie pełnoekranowych trybów nauki.
 export default function StudySetModal({
     deck,
     onClose,
     onDeckUpdated,
+    onSelectMode,
 }: StudySetModalProps) {
     const { isDark, preferredSwiftUIScheme, accentColor } = useAppTheme();
 
     const modalBgColor = isDark ? '#1C1C1E' : '#F2F2F7';
     const textColor = isDark ? '#FFFFFF' : '#000000';
 
-    // Lokalna kopia zestawu pozwala zachować świeży postęp przy przełączaniu trybów
-    // oraz zapobiega pustemu ekranowi podczas animacji zamykania BottomSheet.
-    const [activeMode, setActiveMode] = useState<StudyMode | null>(null);
+    // Lokalna kopia zestawu zapobiega pustemu ekranowi podczas animacji zamykania BottomSheet.
     const [isEditing, setIsEditing] = useState(false);
     const [currentDeck, setCurrentDeck] = useState<Deck | null>(deck);
 
     useEffect(() => {
         if (deck) {
             setCurrentDeck(deck);
-            setActiveMode(null);
             setIsEditing(false);
         }
     }, [deck]);
@@ -76,7 +72,6 @@ export default function StudySetModal({
         onDeckUpdated?.(updated);
     };
 
-    // Wszystkie podwidoki (edycja i 3 tryby nauki) podmieniają zawartość wewnątrz tego samego BottomSheet.
     if (isEditing) {
         return (
             <CreateSetModal
@@ -86,36 +81,6 @@ export default function StudySetModal({
                     handleDeckChange(updatedDeck);
                     setIsEditing(false);
                 }}
-            />
-        );
-    }
-
-    if (activeMode === 'flashcards') {
-        return (
-            <FlashcardsMode
-                deck={currentDeck}
-                onBack={() => setActiveMode(null)}
-                onDeckUpdated={handleDeckChange}
-            />
-        );
-    }
-
-    if (activeMode === 'learn') {
-        return (
-            <LearnMode
-                deck={currentDeck}
-                onBack={() => setActiveMode(null)}
-                onDeckUpdated={handleDeckChange}
-            />
-        );
-    }
-
-    if (activeMode === 'test') {
-        return (
-            <TestMode
-                deck={currentDeck}
-                onBack={() => setActiveMode(null)}
-                onDeckUpdated={handleDeckChange}
             />
         );
     }
@@ -162,13 +127,20 @@ export default function StudySetModal({
                         <HStack
                             alignment="center"
                             modifiers={[
-                                frame({ width: 38, height: 38, alignment: 'center' }),
+                                padding({ horizontal: 14 }),
+                                frame({ height: 38, alignment: 'center' }),
                                 glassEffect({
                                     glass: { variant: 'regular', interactive: true },
-                                    shape: 'circle',
+                                    shape: 'capsule',
                                 }),
                             ]}>
-                            <Image systemName="pencil" color={accentColor} size={16} />
+                            <Text
+                                modifiers={[
+                                    foregroundStyle(accentColor),
+                                    font({ size: 16, weight: 'medium' }),
+                                ]}>
+                                Edit
+                            </Text>
                         </HStack>
                     </Button>
                 </HStack>
@@ -234,7 +206,7 @@ export default function StudySetModal({
                 <Section title="Study Modes">
                     <Button
                         modifiers={[buttonStyle('borderless')]}
-                        onPress={() => setActiveMode('flashcards')}>
+                        onPress={() => onSelectMode?.('flashcards', currentDeck)}>
                         <HStack
                             spacing={14}
                             alignment="center"
@@ -271,7 +243,7 @@ export default function StudySetModal({
 
                     <Button
                         modifiers={[buttonStyle('borderless')]}
-                        onPress={() => setActiveMode('learn')}>
+                        onPress={() => onSelectMode?.('learn', currentDeck)}>
                         <HStack
                             spacing={14}
                             alignment="center"
@@ -308,7 +280,7 @@ export default function StudySetModal({
 
                     <Button
                         modifiers={[buttonStyle('borderless')]}
-                        onPress={() => setActiveMode('test')}>
+                        onPress={() => onSelectMode?.('test', currentDeck)}>
                         <HStack
                             spacing={14}
                             alignment="center"

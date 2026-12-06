@@ -1,4 +1,4 @@
-import StudySetModal from '@/modals/deck-view';
+import StudySetModal, { StudyMode } from '@/modals/deck-view';
 import {
   DeckSortOption,
   filterAndSortDecks,
@@ -21,6 +21,7 @@ import {
   ProgressView,
   Section,
   Spacer,
+  SwipeActions,
   Text,
   TextField,
   useNativeState,
@@ -28,21 +29,26 @@ import {
 } from '@expo/ui/swift-ui';
 import {
   buttonStyle,
+  contentShape,
   font,
   foregroundStyle,
   frame,
   glassEffect,
   listStyle,
   multilineTextAlignment,
+  onGeometryChange,
   padding,
   pickerStyle,
   preferredColorScheme,
   presentationDetents,
   presentationDragIndicator,
+  shapes,
   tag,
+  tint,
 } from '@expo/ui/swift-ui/modifiers';
-import { useFocusEffect, useNavigation } from 'expo-router';
-import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
+import * as Haptics from 'expo-haptics';
+import { useFocusEffect, useNavigation, useRouter } from 'expo-router';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
 
 import { useAppTheme } from '@/context/app-theme';
@@ -75,6 +81,7 @@ function SearchInput({
 // filtrowanie, sortowanie, eksport, bezpieczne usuwanie oraz uruchamianie nauki.
 export default function LearnScreen() {
   const navigation = useNavigation();
+  const router = useRouter();
   const { preferredSwiftUIScheme, accentColor } = useAppTheme();
 
   const [localDecks, setLocalDecks] = useState<Deck[]>([]);
@@ -85,6 +92,7 @@ export default function LearnScreen() {
   const [loading, setLoading] = useState(true);
 
   const [selectedDeckForStudy, setSelectedDeckForStudy] = useState<Deck | null>(null);
+  const swipeTrackerRef = useRef<Record<string, { restX: number; swiped: boolean }>>({});
 
   useLayoutEffect(() => {
     navigation.setOptions({
@@ -100,7 +108,7 @@ export default function LearnScreen() {
       const savedDecks = await getLocalDecks();
       setLocalDecks(savedDecks);
     } catch (error: any) {
-      Alert.alert('Błąd odczytu', error.message || 'Nie udało się wczytać pobranych zestawów.');
+      Alert.alert('Load Error', error.message || 'Failed to load downloaded sets.');
     } finally {
       setLoading(false);
     }
@@ -132,41 +140,58 @@ export default function LearnScreen() {
     setSearchKey((prev) => prev + 1);
   };
 
+  // Wykrywa przesunięcie wiersza w lewo (ujawnienie SwipeActions) po zmianie współrzędnej X i wyzwala delikatny haptic.
+  const handleRowGeometryChange = (deckId: string, x: number) => {
+    const tracker = swipeTrackerRef.current[deckId];
+    if (!tracker) {
+      swipeTrackerRef.current[deckId] = { restX: x, swiped: false };
+      return;
+    }
+
+    if (x > tracker.restX) {
+      tracker.restX = x;
+      tracker.swiped = false;
+      return;
+    }
+
+    const dragOffset = tracker.restX - x;
+    if (!tracker.swiped && dragOffset >= 24) {
+      tracker.swiped = true;
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    } else if (tracker.swiped && dragOffset <= 6) {
+      tracker.swiped = false;
+    }
+  };
+
   // Potwierdzenie usunięcia chroni przed przypadkową utratą fiszek i postępu nauki.
-  const handleDelete = (indices: number[]) => {
-    const decksToDelete = indices
-      .map((index) => filteredDecks[index])
-      .filter((deck): deck is Deck => Boolean(deck));
+  // Używamy SwipeActions zamiast List.ForEach.onDelete, ponieważ natywne .onDelete w SwiftUI
+  // usuwa wiersz wizualnie od razu przed potwierdzeniem w Alercie, co po kliknięciu Cancel rozsynchronizowuje listę i crashuje aplikację.
+  const handleDeleteDeck = (deck: Deck) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
 
-    if (decksToDelete.length === 0) return;
-
-    const totalCardsCount = decksToDelete.reduce((sum, d) => sum + d.cards.length, 0);
-    const targetDescription =
-      decksToDelete.length === 1
-        ? `zestaw "${decksToDelete[0].title}" (${totalCardsCount} fiszek)`
-        : `${decksToDelete.length} zestawy (${totalCardsCount} fiszek)`;
+    const cardsCount = deck.cards.length;
+    const cardLabel = cardsCount === 1 ? 'card' : 'cards';
 
     Alert.alert(
-      'Usuń zestaw',
-      `Czy na pewno chcesz usunąć ${targetDescription} wraz z całym postępem nauki?`,
+      'Delete Set',
+      `Are you sure you want to delete the set "${deck.title}" (${cardsCount} ${cardLabel}) along with all study progress?`,
       [
-        { text: 'Anuluj', style: 'cancel' },
+        { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Usuń',
+          text: 'Delete',
           style: 'destructive',
           onPress: async () => {
             try {
-              const idsToDelete = decksToDelete.map((d) => d.id);
-              setLocalDecks((prev) =>
-                prev.filter((deck) => !idsToDelete.includes(deck.id))
+              setLocalDecks((prev) => prev.filter((d) => d.id !== deck.id));
+              delete swipeTrackerRef.current[deck.id];
+              await removeLocalDeck(deck.id);
+              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
+                () => {}
               );
-              for (const id of idsToDelete) {
-                await removeLocalDeck(id);
-              }
             } catch (error: any) {
               Alert.alert(
-                'Błąd usuwania',
-                error.message || 'Nie udało się usunąć zestawu.'
+                'Delete Error',
+                error.message || 'Failed to delete the set.'
               );
               loadLocalData(false);
             }
@@ -181,46 +206,73 @@ export default function LearnScreen() {
       await exportDeckToJSON(deck);
     } catch (error: any) {
       Alert.alert(
-        'Błąd eksportu',
-        error.message || 'Nie udało się wyeksportować zestawu.'
+        'Export Error',
+        error.message || 'Failed to export the set.'
       );
     }
   };
 
-  const renderDeckRow = ({ item }: { item: Deck }) => {
+  const renderDeckRow = (item: Deck) => {
     const stats = getDeckMasteryStats(item);
 
     return (
-      <ContextMenu>
-        <ContextMenu.Items>
-          <Button
-            label="Export to JSON"
-            systemImage="square.and.arrow.up"
-            onPress={() => handleExportDeck(item)}
-          />
-        </ContextMenu.Items>
-
-        <ContextMenu.Trigger>
-          <HStack spacing={12} alignment="center">
-            <VStack alignment="leading" spacing={4}>
-              <Text modifiers={[font({ weight: 'semibold', size: 17 })]}>
-                {item.title}
-              </Text>
-              <Text modifiers={[font({ size: 13 }), foregroundStyle('secondary')]}>
-                {`${item.category} • ${stats.totalCards} cards • ${stats.percentage}% mastered`}
-              </Text>
-            </VStack>
-
-            <Spacer />
-
+      <SwipeActions key={item.id}>
+        <ContextMenu>
+          <ContextMenu.Items>
             <Button
-              modifiers={[buttonStyle('borderless')]}
+              label="Export to JSON"
+              systemImage="square.and.arrow.up"
+              onPress={() => handleExportDeck(item)}
+            />
+            <Button
+              label="Delete Set"
+              systemImage="trash"
+              role="destructive"
+              onPress={() => handleDeleteDeck(item)}
+            />
+          </ContextMenu.Items>
+
+          <ContextMenu.Trigger>
+            <Button
+              modifiers={[buttonStyle('plain')]}
               onPress={() => setSelectedDeckForStudy(item)}>
-              <Image systemName="play.circle.fill" color={accentColor} size={30} />
+              <HStack
+                spacing={12}
+                alignment="center"
+                modifiers={[
+                  contentShape(shapes.rectangle()),
+                  onGeometryChange((frame) => handleRowGeometryChange(item.id, frame.x)),
+                ]}>
+                <VStack alignment="leading" spacing={4}>
+                  <Text
+                    modifiers={[
+                      font({ weight: 'semibold', size: 17 }),
+                      foregroundStyle('primary'),
+                    ]}>
+                    {item.title}
+                  </Text>
+                  <Text modifiers={[font({ size: 13 }), foregroundStyle('secondary')]}>
+                    {`${item.category} • ${stats.totalCards} cards • ${stats.percentage}% learned`}
+                  </Text>
+                </VStack>
+
+                <Spacer />
+
+                <Image systemName="play.circle.fill" color={accentColor} size={30} />
+              </HStack>
             </Button>
-          </HStack>
-        </ContextMenu.Trigger>
-      </ContextMenu>
+          </ContextMenu.Trigger>
+        </ContextMenu>
+
+        <SwipeActions.Actions edge="trailing" allowsFullSwipe={false}>
+          <Button
+            label="Delete"
+            systemImage="trash"
+            modifiers={[tint('#FF3B30')]}
+            onPress={() => handleDeleteDeck(item)}
+          />
+        </SwipeActions.Actions>
+      </SwipeActions>
     );
   };
 
@@ -229,6 +281,17 @@ export default function LearnScreen() {
     : selectedCategory
       ? `${selectedCategory} • ${filteredDecks.length}`
       : `Downloaded sets: ${filteredDecks.length}`;
+
+  const handleSelectStudyMode = (mode: StudyMode, deck: Deck) => {
+    setSelectedDeckForStudy(null);
+    // Krótkie opóźnienie pozwala na rozpoczęcie zamykania BottomSheet przed wypchnięciem pełnoekranowego ekranu na stos.
+    setTimeout(() => {
+      router.push({
+        pathname: '/study/[mode]',
+        params: { mode, deckId: deck.id },
+      });
+    }, 150);
+  };
 
   return (
     <View style={styles.screen}>
@@ -363,12 +426,7 @@ export default function LearnScreen() {
                   No matching sets found
                 </Text>
               ) : (
-                <List.ForEach
-                  data={filteredDecks}
-                  keyExtractor={(item) => item.id}
-                  onDelete={handleDelete}>
-                  {renderDeckRow}
-                </List.ForEach>
+                filteredDecks.map(renderDeckRow)
               )}
             </Section>
           </List>
@@ -387,8 +445,7 @@ export default function LearnScreen() {
               <StudySetModal
                 deck={selectedDeckForStudy}
                 onClose={() => setSelectedDeckForStudy(null)}
-                // Aktualizujemy tylko listę localDecks (bez zmiany referencji selectedDeckForStudy),
-                // aby nie resetować aktywnego trybu nauki w trakcie sesji.
+                onSelectMode={handleSelectStudyMode}
                 onDeckUpdated={(updatedDeck: Deck) => {
                   setLocalDecks((prev) =>
                     prev.map((d) => (d.id === updatedDeck.id ? updatedDeck : d))

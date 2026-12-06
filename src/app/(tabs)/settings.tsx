@@ -91,18 +91,18 @@ export default function SettingsScreen() {
   const handleResetProgress = () => {
     Alert.alert(
       'Reset Study Progress',
-      'Czy na pewno chcesz wyzerować postęp nauki (statusy opanowania i pozycje fiszek) we wszystkich zestawach?',
+      'Are you sure you want to reset your study progress (learned statuses and card positions) across all sets?',
       [
-        { text: 'Anuluj', style: 'cancel' },
+        { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Resetuj',
+          text: 'Reset',
           style: 'destructive',
           onPress: async () => {
             try {
               await resetAllLocalProgress();
-              Alert.alert('Gotowe', 'Postęp nauki we wszystkich zestawach został wyzerowany.');
+              Alert.alert('Done', 'Study progress across all sets has been reset.');
             } catch (error: any) {
-              Alert.alert('Błąd', error.message || 'Nie udało się zresetować postępu.');
+              Alert.alert('Error', error.message || 'Failed to reset study progress.');
             }
           },
         },
@@ -113,18 +113,18 @@ export default function SettingsScreen() {
   const handleClearAllDecks = () => {
     Alert.alert(
       'Delete All Local Sets',
-      `Czy na pewno chcesz usunąć wszystkie lokalnie zapisane zestawy (${totalSets})? Tej operacji nie można cofnąć.`,
+      `Are you sure you want to delete all locally saved sets (${totalSets})? This action cannot be undone.`,
       [
-        { text: 'Anuluj', style: 'cancel' },
+        { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Usuń wszystko',
+          text: 'Delete All',
           style: 'destructive',
           onPress: async () => {
             try {
               await clearAllLocalDecks();
-              Alert.alert('Usunięto', 'Wszystkie lokalne zestawy zostały usunięte.');
+              Alert.alert('Deleted', 'All local sets have been deleted.');
             } catch (error: any) {
-              Alert.alert('Błąd', error.message || 'Nie udało się usunąć zestawów.');
+              Alert.alert('Error', error.message || 'Failed to delete sets.');
             }
           },
         },
@@ -186,9 +186,9 @@ export default function SettingsScreen() {
                 color="#30D158"
                 size={18}
               />
-              <Text modifiers={[font({ size: 16 })]}>Mastered</Text>
+              <Text modifiers={[font({ size: 16 })]}>Learned</Text>
               <Spacer />
-              <Text modifiers={[font({ size: 16, weight: 'semibold' }), foregroundStyle('#30D158')]}>
+              <Text modifiers={[font({ size: 16, weight: 'semibold' }), foregroundStyle('secondary')]}>
                 {`${masteredCards} / ${totalCards} (${masteryPercent}%)`}
               </Text>
             </HStack>

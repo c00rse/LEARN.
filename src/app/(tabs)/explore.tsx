@@ -95,7 +95,7 @@ export default function ExploreScreen() {
           setDecks(cloudDecks);
           setDownloadedIds(localIds);
         } catch (error: any) {
-          Alert.alert('Błąd pobierania', error.message || 'Nie udało się pobrać zestawów.');
+          Alert.alert('Load Error', error.message || 'Failed to load sets.');
         } finally {
           setLoading(false);
         }
@@ -110,9 +110,9 @@ export default function ExploreScreen() {
     try {
       await saveDeckLocally(deck);
       setDownloadedIds((prev) => [...prev, deck.id]);
-      Alert.alert('Sukces', `Zestaw "${deck.title}" pobrany pomyślnie!`);
+      Alert.alert('Success', `Set "${deck.title}" downloaded successfully!`);
     } catch (error: any) {
-      Alert.alert('Błąd zapisu', error.message || 'Nie udało się zapisać zestawu.');
+      Alert.alert('Save Error', error.message || 'Failed to save the set.');
     }
   };
 
@@ -278,7 +278,7 @@ export default function ExploreScreen() {
                         {item.title}
                       </Text>
                       <Text modifiers={[font({ size: 13 }), foregroundStyle('secondary')]}>
-                        {`${item.category} • ${item.cards.length} fiszek`}
+                        {`${item.category} • ${item.cards.length} ${item.cards.length === 1 ? 'card' : 'cards'}`}
                       </Text>
                       {item.description ? (
                         <Text

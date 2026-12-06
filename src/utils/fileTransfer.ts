@@ -33,14 +33,14 @@ export async function importDeckFromJSON(): Promise<ImportedDeckData | null> {
   try {
     parsed = JSON.parse(textContent);
   } catch {
-    throw new Error('Wybrany plik nie jest poprawnym plikiem JSON.');
+    throw new Error('The selected file is not a valid JSON file.');
   }
 
   const rawCards = Array.isArray(parsed) ? parsed : parsed?.cards;
 
   if (!Array.isArray(rawCards)) {
     throw new Error(
-      'Plik JSON musi zawierać tablicę "cards" lub być tablicą obiektów z polami "term" i "definition".'
+      'The JSON file must contain a "cards" array or be an array of objects with "term" and "definition" fields.'
     );
   }
 
@@ -53,7 +53,7 @@ export async function importDeckFromJSON(): Promise<ImportedDeckData | null> {
     }));
 
   if (importedCards.length === 0) {
-    throw new Error('Nie znaleziono poprawnych fiszek w wybranym pliku JSON.');
+    throw new Error('No valid flashcards were found in the selected JSON file.');
   }
 
   if (Array.isArray(parsed)) {
@@ -94,7 +94,7 @@ export async function exportDeckToJSON(deck: Deck): Promise<void> {
 
   const baseDir = FileSystem.cacheDirectory ?? FileSystem.documentDirectory;
   if (!baseDir) {
-    throw new Error('Brak dostępu do pamięci podręcznej urządzenia.');
+    throw new Error('Unable to access device storage cache.');
   }
 
   const fileUri = `${baseDir}${safeFileName}.json`;
@@ -106,7 +106,7 @@ export async function exportDeckToJSON(deck: Deck): Promise<void> {
 
   const canShare = await Sharing.isAvailableAsync();
   if (!canShare) {
-    throw new Error('Udostępnianie plików nie jest dostępne na tym urządzeniu.');
+    throw new Error('File sharing is not available on this device.');
   }
 
   await Sharing.shareAsync(fileUri, {

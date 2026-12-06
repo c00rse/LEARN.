@@ -1,10 +1,10 @@
 import {
   Button,
   Gauge,
+  GlassEffectContainer,
   Host,
   HStack,
   Image,
-  RNHostView,
   Spacer,
   Text,
   VStack,
@@ -13,16 +13,18 @@ import {
 import {
   background,
   buttonStyle,
-  cornerRadius,
   disabled,
   font,
   foregroundStyle,
+  frame,
   gaugeStyle,
+  glassEffect,
   multilineTextAlignment,
   padding,
   preferredColorScheme,
   tint,
 } from '@expo/ui/swift-ui/modifiers';
+import * as Haptics from 'expo-haptics';
 import { useRef, useState } from 'react';
 import {
   Animated,
@@ -42,17 +44,21 @@ export interface StudyModeComponentProps {
   onDeckUpdated: (updatedDeck: Deck) => void;
 }
 
+export interface FlashcardsModeProps extends StudyModeComponentProps {
+  onStartLearn?: () => void;
+}
+
 // Tryb fiszek z animacją obrotu 3D; zapamiętuje indeks ostatnio przeglądanej karty w `deck.flashcardsIndex`
 // i nie modyfikuje statusów nauki kart (`known` / `mastered`).
 export default function FlashcardsMode({
   deck,
   onBack,
   onDeckUpdated,
-}: StudyModeComponentProps) {
+  onStartLearn,
+}: FlashcardsModeProps) {
   const { isDark, preferredSwiftUIScheme, accentColor } = useAppTheme();
 
   const modalBgColor = isDark ? '#1C1C1E' : '#F2F2F7';
-  const cardBgColor = isDark ? '#2C2C2E' : '#FFFFFF';
   const textColor = isDark ? '#FFFFFF' : '#000000';
 
   const cards = deck.cards;
@@ -83,7 +89,7 @@ export default function FlashcardsMode({
     onDeckUpdated(updatedDeck);
     persistQueueRef.current = persistQueueRef.current
       .then(() => updateLocalDeck(updatedDeck))
-      .catch(() => {});
+      .catch(() => { });
   };
 
   const handleFlipCard = () => {
@@ -100,6 +106,7 @@ export default function FlashcardsMode({
 
   const handleNext = () => {
     if (totalCards === 0) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => { });
     resetCardFlip();
 
     if (currentIndex + 1 < totalCards) {
@@ -114,18 +121,12 @@ export default function FlashcardsMode({
 
   const handlePrev = () => {
     if (currentIndex > 0) {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => { });
       resetCardFlip();
       const prevIndex = currentIndex - 1;
       setCurrentIndex(prevIndex);
       persistPosition(prevIndex);
     }
-  };
-
-  const handleRestart = () => {
-    resetCardFlip();
-    setCurrentIndex(0);
-    setIsFinished(false);
-    persistPosition(0);
   };
 
   // Przełączanie widoczności stron w połowie obrotu (89–90°) zapobiega migotaniu przy animacji 3D.
@@ -156,12 +157,16 @@ export default function FlashcardsMode({
 
   const renderSwiftUICardFace = (isBack: boolean) => (
     <View pointerEvents="none" style={{ flex: 1, padding: 15, paddingBottom: 5 }}>
-      <Host style={{ flex: 1 }}>
+      <Host style={{ flex: 1, backgroundColor: 'transparent' }}>
         <ZStack
           modifiers={[
             padding({ horizontal: 24, vertical: 24 }),
-            background(cardBgColor),
-            cornerRadius(24),
+            glassEffect({
+              glass: { variant: 'regular', interactive: true },
+              shape: 'roundedRectangle',
+              cornerRadius: 24,
+            }),
+            preferredColorScheme(preferredSwiftUIScheme),
           ]}>
           <VStack>
             <HStack alignment="center">
@@ -199,11 +204,9 @@ export default function FlashcardsMode({
     </View>
   );
 
-  // RNHostView umożliwia osadzenie animacji obrotu 3D z React Native wewnątrz natywnego SwiftUI BottomSheet.
   return (
-    <RNHostView>
-      <View style={{ flex: 1, backgroundColor: modalBgColor }}>
-      <View style={{ height: 90 }}>
+    <View style={{ flex: 1, backgroundColor: modalBgColor }}>
+      <View style={{ height: 82 }}>
         <Host style={{ flex: 1, backgroundColor: modalBgColor }}>
           <VStack
             spacing={10}
@@ -215,14 +218,14 @@ export default function FlashcardsMode({
               alignment="center"
               modifiers={[
                 background(modalBgColor),
-                padding({ horizontal: 20, top: 20, bottom: 4 }),
+                padding({ horizontal: 20, top: 10, bottom: 4 }),
               ]}>
               <HStack alignment="center">
                 <Button modifiers={[buttonStyle('borderless')]} onPress={onBack}>
                   <HStack spacing={4} alignment="center">
                     <Image systemName="chevron.left" color={accentColor} size={16} />
                     <Text modifiers={[foregroundStyle(accentColor), font({ size: 17 })]}>
-                      Modes
+                      Back
                     </Text>
                   </HStack>
                 </Button>
@@ -252,69 +255,125 @@ export default function FlashcardsMode({
       </View>
 
       {isFinished ? (
-        <Host style={{ flex: 1, backgroundColor: modalBgColor }}>
+        <Host
+          alignment="center"
+          colorScheme={preferredSwiftUIScheme ?? undefined}
+          style={{ flex: 1, backgroundColor: modalBgColor }}>
           <VStack
-            spacing={20}
+            spacing={0}
             alignment="center"
             modifiers={[
               background(modalBgColor),
-              padding({ horizontal: 24, top: 40, bottom: 40 }),
+              preferredColorScheme(preferredSwiftUIScheme),
             ]}>
             <Spacer />
 
-            <VStack
-              spacing={16}
-              alignment="center"
-              modifiers={[
-                background(cardBgColor),
-                cornerRadius(24),
-                padding({ horizontal: 24, vertical: 32 }),
-              ]}>
-              <Image
-                systemName="checkmark.seal.fill"
-                color="#30D158"
-                size={56}
-              />
+            <HStack alignment="center">
+              <Spacer />
 
-              <Text
-                modifiers={[
-                  font({ size: 24, weight: 'bold' }),
-                  foregroundStyle(textColor),
-                ]}>
-                Session Complete!
-              </Text>
+              <VStack
+                spacing={12}
+                alignment="center"
+                modifiers={[padding({ horizontal: 28, bottom: 82 })]}>
+                <Image
+                  systemName="checkmark.seal.fill"
+                  color={accentColor}
+                  size={64}
+                />
 
-              <Text
-                modifiers={[
-                  font({ size: 15 }),
-                  foregroundStyle('secondary'),
-                  multilineTextAlignment('center'),
-                ]}>
-                {totalCards === 0
-                  ? 'There are no cards in this set yet.'
-                  : `You have reviewed all ${totalCards} cards in this set.`}
-              </Text>
+                <Text
+                  modifiers={[
+                    font({ size: 28, weight: 'bold' }),
+                    foregroundStyle(textColor),
+                    multilineTextAlignment('center'),
+                    padding({ top: 4 }),
+                  ]}>
+                  Session Complete!
+                </Text>
 
-              <HStack spacing={12} alignment="center" modifiers={[padding({ top: 8 })]}>
-                {totalCards > 0 ? (
-                  <Button
-                    modifiers={[buttonStyle('bordered'), tint('#0A84FF')]}
-                    onPress={handleRestart}>
-                    <Text modifiers={[font({ size: 16, weight: 'semibold' })]}>
-                      Review Again
-                    </Text>
-                  </Button>
-                ) : null}
+                <Text
+                  modifiers={[
+                    font({ size: 15 }),
+                    foregroundStyle('secondary'),
+                    multilineTextAlignment('center'),
+                    frame({ maxWidth: 280, alignment: 'center' }),
+                  ]}>
+                  {totalCards === 0
+                    ? 'There are no cards in this set yet.'
+                    : `You have reviewed all ${totalCards} ${totalCards === 1 ? 'card' : 'cards'}`}
+                </Text>
 
-                <Button
-                  modifiers={[buttonStyle('borderedProminent'), tint('#0A84FF')]}
-                  onPress={onBack}>
-                  <Text modifiers={[font({ size: 16, weight: 'semibold' })]}>
-                    Back to Set
-                  </Text>
-                </Button>
-              </HStack>
-            </VStack>
+                <GlassEffectContainer spacing={12}>
+                  <HStack
+                    spacing={12}
+                    alignment="center"
+                    modifiers={[padding({ top: 16 })]}>
+                    <Button
+                      modifiers={[buttonStyle('borderless')]}
+                      onPress={() => {
+                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => { });
+                        onBack();
+                      }}>
+                      <HStack
+                        alignment="center"
+                        modifiers={[
+                          frame({ height: 48, alignment: 'center' }),
+                          padding({ horizontal: 24 }),
+                          glassEffect({
+                            glass: {
+                              variant: 'regular',
+                              interactive: true,
+                            },
+                            shape: 'capsule',
+                          }),
+                        ]}>
+                        <Text
+                          modifiers={[
+                            font({ size: 16, weight: 'semibold' }),
+                            foregroundStyle(textColor),
+                          ]}>
+                          Restart
+                        </Text>
+                      </HStack>
+                    </Button>
+
+                    {totalCards > 0 && onStartLearn ? (
+                      <Button
+                        modifiers={[buttonStyle('borderless')]}
+                        onPress={() => {
+                          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => { });
+                          onStartLearn();
+                        }}>
+                        <HStack
+                          alignment="center"
+                          modifiers={[
+                            frame({ height: 48, alignment: 'center' }),
+                            padding({ horizontal: 18 }),
+                            glassEffect({
+                              glass: {
+                                variant: 'regular',
+                                interactive: true,
+                                tint: accentColor,
+                              },
+                              shape: 'capsule',
+                            }),
+                          ]}>
+                          <Text
+                            modifiers={[
+                              font({ size: 16, weight: 'semibold' }),
+                              foregroundStyle('#FFFFFF'),
+                            ]}>
+                            Start Learning
+                          </Text>
+                        </HStack>
+                      </Button>
+                    ) : null}
+                  </HStack>
+                </GlassEffectContainer>
+              </VStack>
+
+              <Spacer />
+            </HStack>
 
             <Spacer />
           </VStack>
@@ -426,7 +485,6 @@ export default function FlashcardsMode({
           </View>
         </View>
       )}
-      </View>
-    </RNHostView>
+    </View>
   );
 }

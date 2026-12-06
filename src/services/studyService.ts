@@ -1,3 +1,4 @@
+import type { TaskType } from '@/tasks/types';
 import { Flashcard } from '@/utils/storage';
 
 // Czysta warstwa logiki nauki (niezależna od UI): harmonogram mini-zestawów w trybie Learn,
@@ -5,7 +6,7 @@ import { Flashcard } from '@/utils/storage';
 
 export const MINI_SET_SIZE = 8;
 
-export type StepType = 'choice' | 'write';
+export type StepType = TaskType;
 
 export interface LessonStep {
   chunkIndex: number;
